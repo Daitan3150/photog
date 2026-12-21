@@ -1,6 +1,6 @@
 'use server';
 
-import { getCachedData, setCachedData } from '@/lib/worker-cache';
+import { getCachedData, setCachedData, clearCachedData } from '@/lib/worker-cache';
 // Removed top-level imports to prevent client-side leak
 // Removed redundant types or top-level leaks
 import { Profile } from '../firebase/profile';
@@ -24,9 +24,15 @@ export async function updateProfile(data: Profile, idToken: string): Promise<Sav
             updatedAt: new Date().toISOString(),
         }, { merge: true });
 
+        await Promise.all([
+            clearCachedData('site_profile'),
+            clearCachedData('exif_suggestions'),
+        ]);
+
         const { revalidatePath } = await import('next/cache');
         revalidatePath('/about');
         revalidatePath('/admin/profile');
+        revalidatePath('/admin/lenses');
         revalidatePath('/portfolio');
 
         return { success: true };

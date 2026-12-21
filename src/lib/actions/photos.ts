@@ -82,21 +82,37 @@ export async function reconcilePhotoCameraMetadata(photoIds: string[], idToken: 
 }
 
 const CATEGORIES = ['all', 'portrait', 'snapshot', 'cosplay', 'landscape', 'animal', 'other', 'archived'];
+const RECENT_PHOTO_LIMITS = [6, 100];
 
-async function purgePublicCache() {
+async function purgePublicCache(photoIds: string[] = [], extraCategories: string[] = []) {
     try {
-        // 基本のキャッシュ
-        await clearCachedData('public_photos');
-        await clearCachedData('public_photos_for_search');
+        const categoriesToClear = Array.from(new Set([
+            ...CATEGORIES,
+            ...extraCategories.flatMap(cat => {
+                const trimmed = String(cat || '').trim();
+                return trimmed ? [trimmed, trimmed.toLowerCase()] : [];
+            }),
+        ]));
 
-        // バージョン付き各カテゴリーのキャッシュをすべてクリア
-        await Promise.all(CATEGORIES.map(cat => clearCachedData(`public_photos_v2_${cat}`)));
+        const keysToClear = [
+            'public_photos',
+            'public_photos_for_search',
+            ...categoriesToClear.map(cat => `public_photos_v2_${cat}`),
+            ...RECENT_PHOTO_LIMITS.map(limit => `recent_photos_${limit}`),
+            ...photoIds.map(id => `photo_public_${id}`),
+        ];
+
+        await Promise.all(keysToClear.map(key => clearCachedData(key)));
 
         console.log('[Cache Purge] All public photo caches cleared.');
 
         revalidatePath('/');
         revalidatePath('/portfolio');
         revalidatePath('/search');
+        revalidatePath('/sitemap.xml');
+        for (const id of photoIds) {
+            revalidatePath(`/photo/${id}`);
+        }
     } catch (e) {
         console.error('[Cache Purge Error]', e);
     }
@@ -626,7 +642,7 @@ export async function deletePhoto(photoId: string, idToken: string) {
         // Get user role from Firestore
         const userDoc = await db.collection('users').doc(uid).get();
         const userData = userDoc.data();
-        const isAdmin = userData?.role === 'admin';
+        const isAdmin = userData?.role === 'admin' || isSuperAdminEmail(email);
 
         const photoRef = db.collection('photos').doc(photoId);
         const photoDoc = await photoRef.get();
@@ -657,11 +673,9 @@ export async function deletePhoto(photoId: string, idToken: string) {
         // 2. Delete from Firestore
         await photoRef.delete();
 
-        revalidatePath('/');
-        revalidatePath('/portfolio');
-        // --- 🧠 記憶 (Memory): キャッシュ破棄 ---
-        await setCachedData('public_photos', null);
-        await setCachedData('public_photos_for_search', null);
+        // --- 🧠 記憶 (Memory): キャッシュ完全破棄 ---
+        const deletedCategories = photoData?.categoryId ? [String(photoData.categoryId)] : [];
+        await purgePublicCache([photoId], deletedCategories);
 
         // --- 💪 筋肉 (Muscle): 検索インデックス同期 (Algolia) ---
         await syncPhotoToAlgolia({ id: photoId }, 'delete');
@@ -1273,6 +1287,8 @@ export async function bulkDeletePhotos(photoIds: string[], idToken: string) {
             failed: 0,
             errors: [] as string[]
         };
+        const deletedIds: string[] = [];
+        const deletedCategories: string[] = [];
 
         for (const photoId of photoIds) {
             try {
@@ -1285,6 +1301,11 @@ export async function bulkDeletePhotos(photoIds: string[], idToken: string) {
                         await cloudinary.uploader.destroy(photoData.publicId);
                     }
                     await photoRef.delete();
+                    await syncPhotoToAlgolia({ id: photoId }, 'delete');
+                    deletedIds.push(photoId);
+                    if (photoData?.categoryId) {
+                        deletedCategories.push(String(photoData.categoryId));
+                    }
                     results.success++;
                 } else {
                     results.failed++;
@@ -1296,10 +1317,7 @@ export async function bulkDeletePhotos(photoIds: string[], idToken: string) {
             }
         }
 
-        revalidatePath('/');
-        revalidatePath('/portfolio');
-        revalidatePath('/search');
-        await purgePublicCache();
+        await purgePublicCache(deletedIds, deletedCategories);
         return { ...results };
     } catch (error: any) {
         console.error('Error in bulk delete:', error);
@@ -1317,6 +1335,8 @@ export async function bulkRequestDeletion(photoIds: string[], idToken: string) {
         const db = getAdminFirestore();
         const batch = db.batch();
         const timestamp = new Date().toISOString();
+        const requestedIds: string[] = [];
+        const requestedCategories: string[] = [];
 
         for (const photoId of photoIds) {
             const photoRef = db.collection('photos').doc(photoId);
@@ -1330,12 +1350,21 @@ export async function bulkRequestDeletion(photoIds: string[], idToken: string) {
                         deleteRequestedAt: timestamp,
                         updatedAt: new Date()
                     });
+                    requestedIds.push(photoId);
+                    if (photoData?.categoryId) {
+                        requestedCategories.push(String(photoData.categoryId));
+                    }
                 }
             }
         }
 
+        if (requestedIds.length > 0) {
+            await batch.commit();
+            await purgePublicCache(requestedIds, requestedCategories);
+        }
+
         // --- 💪 筋肉 (Muscle): 検索インデックス同期 (Algolia) ---
-        for (const photoId of photoIds) {
+        for (const photoId of requestedIds) {
             await syncPhotoToAlgolia({ id: photoId }, 'delete');
         }
 
@@ -1358,7 +1387,7 @@ export async function updatePhoto(photoId: string, data: Partial<PhotoFormData>,
         // Get user role from Firestore
         const userDoc = await db.collection('users').doc(uid).get();
         const userData = userDoc.data();
-        const isAdmin = userData?.role === 'admin';
+        const isAdmin = userData?.role === 'admin' || isSuperAdminEmail(email);
 
         const photoRef = db.collection('photos').doc(photoId);
         const photoDoc = await photoRef.get();
@@ -1784,7 +1813,13 @@ export async function getExifSuggestions() {
 
         if (profileData?.lenses && Array.isArray(profileData.lenses)) {
             profileData.lenses.forEach((item: unknown) => {
-                const line = typeof item === 'string' ? item : String(item || '');
+                let line = '';
+                if (typeof item === 'string') {
+                    line = item;
+                } else if (item && typeof item === 'object') {
+                    const gear = item as { manufacturer?: string; modelName?: string };
+                    line = [gear.manufacturer?.trim(), gear.modelName?.trim()].filter(Boolean).join(' ');
+                }
                 const clean = line.replace(/^[•\-\*\s]+/, '').trim();
                 if (clean && !clean.startsWith('---') && !clean.includes('Lenses')) {
                     masterLenses.push(clean);
