@@ -1748,7 +1748,7 @@ export async function getPhotoPublic(photoId: string): Promise<any> {
 
         const safeExif = serializeData(data.exif);
 
-        return sanitizePublicPhoto({
+        const result = serializeData(sanitizePublicPhoto({
             id: photoDoc.id,
             ...data,
             exif: safeExif,
@@ -1756,7 +1756,9 @@ export async function getPhotoPublic(photoId: string): Promise<any> {
             shotAt: serializeData(data.shotAt),
             createdAt: serializeData(data.createdAt) || new Date().toISOString(),
             updatedAt: serializeData(data.updatedAt) || new Date().toISOString(),
-        });
+        }));
+        await setCachedData(cacheKey, result, 3600);
+        return result;
     } catch (error) {
         console.error('Error fetching public photo by ID:', error);
         return null;

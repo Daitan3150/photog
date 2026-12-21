@@ -2,7 +2,7 @@
 
 import { motion, AnimatePresence, type PanInfo } from "framer-motion";
 import Image from "next/image";
-import cloudinaryLoader from "@/lib/cloudinary-loader";
+import cloudinaryLoader, { getCloudinaryBlurUrl } from "@/lib/cloudinary-loader";
 import { X, ChevronLeft, ChevronRight, MapPin, User, Instagram, Twitter, Globe, ExternalLink, Share2, Copy, Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Sparkles, Calendar } from "lucide-react";
@@ -117,6 +117,30 @@ export default function Lightbox({ photo, onClose, onNext, onPrev }: LightboxPro
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [onClose, onNext, onPrev]);
 
+    // Prefetch adjacent photos at the matching viewport bucket after the current photo starts loading
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const targets = [onNext ? photo.nextPhotoUrl : null, onPrev ? photo.prevPhotoUrl : null].filter(
+            (url): url is string => Boolean(url)
+        );
+        if (targets.length === 0) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const estimatedWidth = window.innerWidth <= 768
+            ? window.innerWidth * dpr
+            : window.innerWidth * 0.85 * dpr;
+
+        const timer = window.setTimeout(() => {
+            targets.forEach((url) => {
+                const img = new window.Image();
+                img.decoding = 'async';
+                img.src = cloudinaryLoader({ src: url, width: Math.round(estimatedWidth) });
+            });
+        }, 300);
+
+        return () => window.clearTimeout(timer);
+    }, [photo.nextPhotoUrl, photo.prevPhotoUrl, onNext, onPrev]);
+
     if (!photo) return null;
 
     return (
@@ -124,7 +148,7 @@ export default function Lightbox({ photo, onClose, onNext, onPrev }: LightboxPro
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-white/95 backdrop-blur-xl flex flex-col items-center md:justify-center pt-24 pb-10 px-4 md:px-10 overflow-y-auto"
+            className="fixed inset-0 z-[100] bg-white/98 flex flex-col items-center md:justify-center pt-24 pb-10 px-4 md:px-10 overflow-y-auto"
             onClick={onClose}
         >
             {/* Close Button */}
@@ -179,7 +203,7 @@ export default function Lightbox({ photo, onClose, onNext, onPrev }: LightboxPro
                                 priority
                                 sizes="(max-width: 768px) 100vw, 85vw"
                                 placeholder="blur"
-                                blurDataURL={cloudinaryLoader({ src: photo.url, width: 50, quality: 10 })}
+                                blurDataURL={getCloudinaryBlurUrl(photo.url)}
                             />
 
                             {/* Cosplay Sparkle Layer */}
@@ -553,15 +577,6 @@ export default function Lightbox({ photo, onClose, onNext, onPrev }: LightboxPro
                 )}
             </AnimatePresence>
 
-            {/* ✅ プリフェッチ (こっっそり次・前の写真を読み込む) */}
-            <div className="hidden">
-                {onNext && photo.nextPhotoUrl && (
-                    <Image loader={cloudinaryLoader} src={photo.nextPhotoUrl} alt="prefetch" width={800} height={1200} priority={false} />
-                )}
-                {onPrev && photo.prevPhotoUrl && (
-                    <Image loader={cloudinaryLoader} src={photo.prevPhotoUrl} alt="prefetch" width={800} height={1200} priority={false} />
-                )}
-            </div>
         </motion.div>
     );
 }

@@ -59,6 +59,9 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_VERCEL_URL: process.env.NEXT_PUBLIC_VERCEL_URL || 'https://next-portfolio-lime-one.vercel.app',
   },
   serverExternalPackages: ['sharp', 'jose', 'jwks-rsa', 'firebase-admin'],
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'framer-motion', 'date-fns'],
+  },
 };
 
 export default withSentryConfig(nextConfig, {

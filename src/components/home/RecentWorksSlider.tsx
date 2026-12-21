@@ -46,6 +46,9 @@ export default function RecentWorksSlider({ photos }: { photos: any[] }) {
                     src={currentPhoto.url}
                     alt="glow"
                     fill
+                    sizes="160px"
+                    quality={30}
+                    decoding="async"
                     className="object-cover"
                 />
             </div>
@@ -119,9 +122,6 @@ export default function RecentWorksSlider({ photos }: { photos: any[] }) {
                                 priority
                             />
 
-                            {/* Film Grain overlay */}
-                            <div className="absolute inset-0 opacity-[0.03] mix-blend-overlay z-10 pointer-events-none" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 200 200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noiseFilter\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.65\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noiseFilter)\'/%3E%3C/svg%3E")' }}></div>
-
                             {/* Gradient Overlay for Text Visibility */}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent z-20 pointer-events-none md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-700" />
 
@@ -156,7 +156,11 @@ export default function RecentWorksSlider({ photos }: { photos: any[] }) {
                                                     <img
                                                         src={currentPhoto.uploaderPhotoURL}
                                                         alt={currentPhoto.uploaderName}
-                                                        className="w-full h-auto object-cover"
+                                                        width={32}
+                                                        height={32}
+                                                        loading="lazy"
+                                                        decoding="async"
+                                                        className="w-full h-full object-cover"
                                                     />
                                                 ) : (
                                                     <div className="w-full h-full flex items-center justify-center text-[10px] md:text-xs font-bold text-white/70">

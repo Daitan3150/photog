@@ -72,19 +72,20 @@ export default async function PhotoPage({ params }: Props) {
         notFound();
     }
 
-    // モデル情報の生没年データを公開データから取得
-    const modelsResult = await getPublicModels();
+    // モデル情報と関連写真を並列取得
+    const [modelsResult, relatedPhotos] = await Promise.all([
+        getPublicModels(),
+        getRelatedPhotos({
+            photoId: id,
+            category: photo.categoryId,
+            tags: photo.tags,
+            limit: 4
+        }),
+    ]);
     let modelInfo = null;
     if (modelsResult.success && modelsResult.models && photo.subjectName) {
         modelInfo = modelsResult.models.find(m => m.displayName === photo.subjectName) || null;
     }
-
-    const relatedPhotos = await getRelatedPhotos({
-        photoId: id,
-        category: photo.categoryId,
-        tags: photo.tags,
-        limit: 4
-    });
 
     // URL optimization is handled by cloudinaryLoader
 
@@ -461,6 +462,7 @@ export default async function PhotoPage({ params }: Props) {
                                             src={item.url}
                                             alt={item.title}
                                             fill
+                                            decoding="async"
                                             className="object-cover transition-transform duration-1000 group-hover:scale-110"
                                             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 15vw"
                                         />

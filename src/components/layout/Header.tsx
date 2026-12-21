@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 
 import { getSearchClient } from "@/lib/algolia";
 import Image from "next/image";
+import cloudinaryLoader from "@/lib/cloudinary-loader";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 function SearchButton() {
@@ -125,9 +126,12 @@ function SearchButton() {
                                 >
                                     <div className="relative w-20 h-20 overflow-hidden rounded-md bg-gray-100 flex-shrink-0">
                                         <Image
+                                            loader={cloudinaryLoader}
                                             src={photo.url}
                                             alt={photo.title || photo.subjectName}
                                             fill
+                                            sizes="80px"
+                                            decoding="async"
                                             className="object-cover group-hover:scale-110 transition-transform duration-500"
                                         />
                                     </div>

@@ -6,6 +6,7 @@ import Image from "next/image";
 import cloudinaryLoader from "@/lib/cloudinary-loader";
 import { User, ChevronRight, Sparkles, Calendar, Camera } from "lucide-react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import Lightbox from "./Lightbox";
 import type { Photo as GalleryPhoto } from "./PhotoGrid";
 import { formatCameraDisplayLabel } from '@/lib/utils/cameraDisplay';
@@ -28,16 +29,47 @@ interface CosplayScrollSectionProps {
     deceasedMonth?: string;
     deceasedDay?: string;
     realName?: string;
+    isFirstSection?: boolean;
 }
+
+const INITIAL_VISIBLE_PHOTOS = 6;
+const LOAD_MORE_STEP = 6;
 
 export default function CosplayScrollSection({ 
     modelName, photos, 
     birthday, birthYear, birthMonth, birthDay, approximateAge, showBirthYear, showAge, ageDisplayMode,
-    deceasedDate, deceasedYear, deceasedMonth, deceasedDay, realName
+    deceasedDate, deceasedYear, deceasedMonth, deceasedDay, realName,
+    isFirstSection = false,
 }: CosplayScrollSectionProps) {
     const searchParams = useSearchParams();
     const router = useRouter();
     const pathname = usePathname();
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const sentinelRef = useRef<HTMLDivElement>(null);
+    const [visibleCount, setVisibleCount] = useState(() => Math.min(INITIAL_VISIBLE_PHOTOS, photos.length));
+
+    useEffect(() => {
+        setVisibleCount(Math.min(INITIAL_VISIBLE_PHOTOS, photos.length));
+    }, [photos.length]);
+
+    useEffect(() => {
+        if (photos.length <= visibleCount) return;
+        const root = scrollContainerRef.current;
+        const node = sentinelRef.current;
+        if (!root || !node) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    setVisibleCount((prev) => Math.min(photos.length, prev + LOAD_MORE_STEP));
+                }
+            },
+            { root, rootMargin: '0px 400px 0px 0px' }
+        );
+
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [photos.length, visibleCount]);
 
     const selectedId = searchParams.get('img');
     const selectedPhotoIndex = photos.findIndex(p => p.id === selectedId);
@@ -274,17 +306,23 @@ export default function CosplayScrollSection({
                 <div className="absolute inset-y-0 right-0 w-12 md:w-32 bg-gradient-to-l from-white to-transparent z-10 pointer-events-none" />
 
                 <div
+                    ref={scrollContainerRef}
                     className="flex overflow-x-auto pb-12 gap-5 md:gap-7 px-12 md:px-0 no-scrollbar snap-x snap-mandatory scroll-smooth cursor-grab active:cursor-grabbing"
                 >
-                    {photos.map((photo, index) => (
+                    {photos.slice(0, visibleCount).map((photo, index) => (
                         <CosplayPhotoItem
                             key={photo.id}
                             photo={photo}
                             index={index}
                             searchParams={searchParams}
                             modelName={modelName}
+                            isPriority={isFirstSection && index < 2}
                         />
                     ))}
+
+                    {visibleCount < photos.length && (
+                        <div ref={sentinelRef} className="flex-shrink-0 w-4" aria-hidden="true" />
+                    )}
 
                     {/* End Spacer */}
                     <div className="flex-shrink-0 w-16 md:w-24" />
@@ -311,16 +349,6 @@ export default function CosplayScrollSection({
                     />
                 )}
             </AnimatePresence>
-
-            <style jsx global>{`
-                .no-scrollbar::-webkit-scrollbar {
-                    display: none;
-                }
-                .no-scrollbar {
-                    -ms-overflow-style: none;
-                    scrollbar-width: none;
-                }
-            `}</style>
         </section>
     );
 }
@@ -340,11 +368,12 @@ const getCameraBadgeMeta = (cameraType?: string | null) => {
     }
 };
 
-function CosplayPhotoItem({ photo, index, searchParams, modelName }: {
+function CosplayPhotoItem({ photo, index, searchParams, modelName, isPriority }: {
     photo: Photo,
     index: number,
     searchParams: any,
-    modelName: string
+    modelName: string,
+    isPriority: boolean
 }) {
     const cameraBadge = getCameraBadgeMeta(photo.cameraType);
     const cameraSensorSize = photo.cameraSensorSize ? String(photo.cameraSensorSize).trim() : '';
@@ -371,9 +400,11 @@ function CosplayPhotoItem({ photo, index, searchParams, modelName }: {
                         src={photo.url}
                         alt={photo.characterName || photo.title || modelName}
                         fill
+                        decoding="async"
                         className="object-cover transition-transform duration-[2s] ease-out group-hover/item:scale-105"
-                        sizes="(max-width: 768px) 50vw, 420px"
-                        priority={index < 2}
+                        sizes="(max-width: 767px) 50vw, 420px"
+                        priority={isPriority}
+                        loading={isPriority ? undefined : 'lazy'}
                     />
 
                     {/* Camera type badge is now shown near the uploader icon */}

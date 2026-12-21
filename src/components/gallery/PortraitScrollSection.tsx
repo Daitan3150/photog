@@ -6,7 +6,7 @@ import Image from "next/image";
 import cloudinaryLoader from "@/lib/cloudinary-loader";
 import { User, ChevronRight, Camera, Sparkles } from "lucide-react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Lightbox from "./Lightbox";
 import type { Photo as GalleryPhoto } from "./PhotoGrid";
 import { formatCameraDisplayLabel } from '@/lib/utils/cameraDisplay';
@@ -29,17 +29,47 @@ interface PortraitScrollSectionProps {
     deceasedMonth?: string;
     deceasedDay?: string;
     realName?: string;
+    isFirstSection?: boolean;
 }
+
+const INITIAL_VISIBLE_PHOTOS = 6;
+const LOAD_MORE_STEP = 6;
 
 export default function PortraitScrollSection({ 
     modelName, photos, 
     birthday, birthYear, birthMonth, birthDay, approximateAge, showBirthYear, showAge, ageDisplayMode,
-    deceasedDate, deceasedYear, deceasedMonth, deceasedDay, realName
+    deceasedDate, deceasedYear, deceasedMonth, deceasedDay, realName,
+    isFirstSection = false,
 }: PortraitScrollSectionProps) {
     const searchParams = useSearchParams();
     const router = useRouter();
     const pathname = usePathname();
-    const containerRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const sentinelRef = useRef<HTMLDivElement>(null);
+    const [visibleCount, setVisibleCount] = useState(() => Math.min(INITIAL_VISIBLE_PHOTOS, photos.length));
+
+    useEffect(() => {
+        setVisibleCount(Math.min(INITIAL_VISIBLE_PHOTOS, photos.length));
+    }, [photos.length]);
+
+    useEffect(() => {
+        if (photos.length <= visibleCount) return;
+        const root = scrollContainerRef.current;
+        const node = sentinelRef.current;
+        if (!root || !node) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    setVisibleCount((prev) => Math.min(photos.length, prev + LOAD_MORE_STEP));
+                }
+            },
+            { root, rootMargin: '0px 400px 0px 0px' }
+        );
+
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [photos.length, visibleCount]);
 
     const selectedId = searchParams.get('img');
     const selectedPhotoIndex = photos.findIndex(p => p.id === selectedId);
@@ -238,17 +268,23 @@ export default function PortraitScrollSection({
                 <div className="absolute inset-y-0 right-0 w-12 md:w-32 bg-gradient-to-l from-white to-transparent z-10 pointer-events-none" />
 
                 <div
+                    ref={scrollContainerRef}
                     className="flex overflow-x-auto pb-12 gap-8 md:gap-12 px-12 md:px-0 no-scrollbar snap-x snap-mandatory scroll-smooth cursor-grab active:cursor-grabbing"
                 >
-                    {photos.map((photo, index) => (
+                    {photos.slice(0, visibleCount).map((photo, index) => (
                         <PortraitPhotoItem
                             key={photo.id}
                             photo={photo}
                             index={index}
                             searchParams={searchParams}
                             modelName={modelName}
+                            isPriority={isFirstSection && index < 2}
                         />
                     ))}
+
+                    {visibleCount < photos.length && (
+                        <div ref={sentinelRef} className="flex-shrink-0 w-4" aria-hidden="true" />
+                    )}
 
                     {/* End Spacer to allow final photo to be centered or well-aligned */}
                     <div className="flex-shrink-0 w-16 md:w-24" />
@@ -275,16 +311,6 @@ export default function PortraitScrollSection({
                     />
                 )}
             </AnimatePresence>
-
-            <style jsx global>{`
-                .no-scrollbar::-webkit-scrollbar {
-                    display: none;
-                }
-                .no-scrollbar {
-                    -ms-overflow-style: none;
-                    scrollbar-width: none;
-                }
-            `}</style>
         </section>
     );
 }
@@ -304,11 +330,12 @@ const getCameraBadgeMeta = (cameraType?: string | null) => {
     }
 };
 
-function PortraitPhotoItem({ photo, index, searchParams, modelName }: {
+function PortraitPhotoItem({ photo, index, searchParams, modelName, isPriority }: {
     photo: Photo,
     index: number,
     searchParams: any,
-    modelName: string
+    modelName: string,
+    isPriority: boolean
 }) {
     const cameraBadge = getCameraBadgeMeta(photo.cameraType);
     const cameraSensorSize = photo.cameraSensorSize ? String(photo.cameraSensorSize).trim() : '';
@@ -334,8 +361,11 @@ function PortraitPhotoItem({ photo, index, searchParams, modelName }: {
                     src={photo.url}
                     alt={photo.title || modelName}
                     fill
+                    decoding="async"
+                    priority={isPriority}
+                    loading={isPriority ? undefined : 'lazy'}
                     className="object-cover transition-transform duration-[2s] ease-out group-hover/item:scale-105"
-                    sizes="(max-width: 768px) 54vw, 480px"
+                    sizes="(max-width: 767px) 58vw, 480px"
                 />
                 {/* Uploader Mini-icon & Name at Bottom-Right on Hover (Desktop) / Constant (Mobile) */}
                 <div className="absolute bottom-0 right-0 left-0 p-6 md:p-8 flex flex-col gap-4 transition-all duration-500 md:translate-y-4 md:opacity-0 group-hover/item:translate-y-0 group-hover/item:opacity-100 z-10">

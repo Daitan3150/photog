@@ -1,4 +1,6 @@
 import React from 'react';
+import Image from 'next/image';
+import cloudinaryLoader from '@/lib/cloudinary-loader';
 import PhotoGrid, { type Photo } from '@/components/gallery/PhotoGrid';
 
 interface LensMetadata {
@@ -50,9 +52,17 @@ export default function LensDetailPanel({ lensName, metadata, photos = [] }: Len
     <section className="mt-6">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,60%)_minmax(0,40%)] md:items-stretch md:gap-6">
         <div className="flex h-full items-center justify-center px-1 py-1 md:p-3 md:min-h-[280px]">
-          <div className="w-full max-w-[220px] overflow-hidden rounded-[20px] aspect-square sm:max-w-[260px] md:max-w-[380px] md:rounded-[24px]">
+          <div className="relative w-full max-w-[220px] overflow-hidden rounded-[20px] aspect-square sm:max-w-[260px] md:max-w-[380px] md:rounded-[24px]">
             {metadata?.imageUrl ? (
-              <img src={metadata?.imageUrl} alt={lensName} className="h-full w-full object-cover" />
+              <Image
+                loader={cloudinaryLoader}
+                src={metadata.imageUrl}
+                alt={lensName}
+                fill
+                decoding="async"
+                sizes="(max-width: 639px) 220px, (max-width: 767px) 260px, 380px"
+                className="object-cover"
+              />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-xs font-semibold uppercase tracking-[0.15em] text-slate-500">
                 No Image

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import cloudinaryLoader from "@/lib/cloudinary-loader";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { motion } from "framer-motion";
 import { normalizeGearEntry, type GearItem, type Profile } from "@/lib/firebase/profile";
@@ -233,11 +234,13 @@ export default function AboutContent({ profile }: { profile: Profile | null }) {
                 >
                     <div className="relative mx-auto aspect-[3/4] h-full min-h-[260px] w-full max-w-[280px] overflow-hidden rounded-xl bg-gray-50/70 sm:max-w-[320px] sm:rounded-2xl lg:h-[calc(100vh-8rem)] lg:min-h-[420px] lg:max-w-none">
                         <Image
+                            loader={cloudinaryLoader}
                             src={imageUrl}
                             alt={name}
                             fill
+                            decoding="async"
+                            sizes="(max-width: 639px) 280px, 320px"
                             className="h-full w-full object-cover opacity-30 transition-transform duration-1000 hover:scale-105"
-                            priority
                         />
                     </div>
                 </motion.div>

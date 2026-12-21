@@ -34,8 +34,9 @@ function Hit({ hit }: { hit: any }) {
                     alt={hit.title}
                     width={800}
                     height={1000}
+                    decoding="async"
                     className="w-full h-auto object-cover transition-transform duration-700 group-hover:scale-110"
-                    sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, (max-width: 1536px) 33vw, 25vw"
+                    sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
                 />
 
                 {isCosplay && (
@@ -96,10 +97,7 @@ function SearchSkeleton() {
 
 function CustomHits() {
     const { hits } = useHits();
-    const { status, error } = useInstantSearch();
-
-    // Debugging
-    console.log('[Search] status:', status, 'hits:', hits.length, 'error:', error);
+    const { status } = useInstantSearch();
 
     // Only show skeleton if we have no hits at all and we are loading
     const isLoading = status === 'loading' || status === 'stalled';

@@ -206,8 +206,9 @@ export default function PhotoGrid({ photos, overlayVariant = "metadata", variant
                                             src={photo.url}
                                             alt={photo.title || (photo.characterName ? `${photo.characterName} - Photo` : "")}
                                             fill
+                                            decoding="async"
                                             className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                                            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 33vw, 25vw"
+                                            sizes="(max-width: 639px) 33vw, (max-width: 767px) 50vw, (max-width: 1279px) 33vw, 25vw"
                                             priority={index < 4}
                                         />
                                     </div>

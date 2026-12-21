@@ -12,10 +12,32 @@ interface LeafletMapProps {
 }
 
 export default function LeafletMap({ lat, lng, height = '300px', className = '', zoom = 18 }: LeafletMapProps) {
+    const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<HTMLDivElement>(null);
     const mapInstance = useRef<any>(null);
     const markerInstance = useRef<any>(null);
-    const [libLoaded, setLibLoaded] = useState(false);
+    const [shouldLoad, setShouldLoad] = useState(false);
+    const [libLoaded, setLibLoaded] = useState(() => typeof window !== 'undefined' && Boolean((window as any).L));
+
+    // Only fetch Leaflet CSS/JS & tiles once the map nears the viewport
+    useEffect(() => {
+        if (shouldLoad) return;
+        const node = containerRef.current;
+        if (!node) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    setShouldLoad(true);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: '200px 0px' }
+        );
+
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [shouldLoad]);
 
     // 地図の初期化または更新
     const updateMap = () => {
@@ -55,25 +77,46 @@ export default function LeafletMap({ lat, lng, height = '300px', className = '',
     };
 
     useEffect(() => {
-        if (libLoaded) {
+        if (shouldLoad && (window as any).L && !libLoaded) {
+            setLibLoaded(true);
+        }
+    }, [shouldLoad, libLoaded]);
+
+    useEffect(() => {
+        if (shouldLoad && libLoaded) {
             updateMap();
         }
-    }, [lat, lng, libLoaded]);
+    }, [lat, lng, shouldLoad, libLoaded]);
+
+    useEffect(() => {
+        return () => {
+            if (mapInstance.current) {
+                mapInstance.current.remove();
+                mapInstance.current = null;
+                markerInstance.current = null;
+            }
+        };
+    }, []);
 
     return (
-        <div className={`w-full ${className}`}>
-            <link
-                rel="stylesheet"
-                href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-                integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-                crossOrigin=""
-            />
-            <Script
-                src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-                integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-                crossOrigin=""
-                onLoad={() => setLibLoaded(true)}
-            />
+        <div ref={containerRef} className={`w-full ${className}`}>
+            {shouldLoad && (
+                <>
+                    <link
+                        rel="stylesheet"
+                        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+                        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+                        crossOrigin=""
+                    />
+                    <Script
+                        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+                        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+                        crossOrigin=""
+                        strategy="lazyOnload"
+                        onLoad={() => setLibLoaded(true)}
+                    />
+                </>
+            )}
             <div
                 ref={mapRef}
                 style={{ height }}

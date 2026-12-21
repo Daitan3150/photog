@@ -33,10 +33,14 @@ export default async function PortfolioPage({ searchParams }: PageProps) {
     const currentView = params.view === 'lens' ? 'lens' : 'category';
     const effectiveCategory = currentView === 'lens' ? undefined : currentCategory;
 
-    const allPhotos = await searchPhotos('', {
-        category: effectiveCategory,
-        limit: 500
-    });
+    const [allPhotos, modelsResult, profileResult] = await Promise.all([
+        searchPhotos('', {
+            category: effectiveCategory,
+            limit: 500
+        }),
+        getPublicModels(),
+        getProfileServer(),
+    ]);
     const filteredPhotos = allPhotos as Photo[];
 
     const availableLensModels = Array.from(new Set(
@@ -56,8 +60,6 @@ export default async function PortfolioPage({ searchParams }: PageProps) {
     const isCosplay = currentView === 'category' && currentCategory === 'cosplay';
 
     // 公開用モデルデータ（生没年）の取得とマッピング
-    const modelsResult = await getPublicModels();
-    const profileResult = await getProfileServer();
     const publicModelsMap = new Map<string, { 
         birthday?: string; 
         birthYear?: string;
@@ -176,13 +178,14 @@ export default async function PortfolioPage({ searchParams }: PageProps) {
                                 if (isPortraitStyle) {
                                     return (
                                         <div className="space-y-24">
-                                            {Object.entries(groupedPhotos).map(([modelName, photos]) => {
+                                            {Object.entries(groupedPhotos).map(([modelName, photos], sectionIndex) => {
                                                 const modelInfo = publicModelsMap.get(modelName);
                                                 return (
                                                     <PortraitScrollSection
                                                         key={modelName}
                                                         modelName={modelName}
                                                         photos={photos}
+                                                        isFirstSection={sectionIndex === 0}
                                                         birthday={modelInfo?.birthday}
                                                         birthYear={modelInfo?.birthYear}
                                                         birthMonth={modelInfo?.birthMonth}
@@ -206,13 +209,14 @@ export default async function PortfolioPage({ searchParams }: PageProps) {
                                 if (isCosplay) {
                                     return (
                                         <div className="space-y-20">
-                                            {Object.entries(groupedPhotos).map(([modelName, photos]) => {
+                                            {Object.entries(groupedPhotos).map(([modelName, photos], sectionIndex) => {
                                                 const modelInfo = publicModelsMap.get(modelName);
                                                 return (
                                                     <CosplayScrollSection
                                                         key={modelName}
                                                         modelName={modelName}
                                                         photos={photos}
+                                                        isFirstSection={sectionIndex === 0}
                                                         birthday={modelInfo?.birthday}
                                                         birthYear={modelInfo?.birthYear}
                                                         birthMonth={modelInfo?.birthMonth}
