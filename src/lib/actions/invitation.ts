@@ -12,8 +12,7 @@ interface CreateInvitationResult {
     error?: string;
 }
 
-// Authorized Super Admin Emails
-const SUPER_ADMIN_EMAILS = ['daitan10618@icloud.com', 'daitan10618@gmail.com', 'new.sasuke.sakura@gmail.com'];
+// Authorized Super Admin check is centralized in @/lib/server-auth
 
 export async function createInvitationCode(idToken: string): Promise<CreateInvitationResult> {
     try {
@@ -22,8 +21,8 @@ export async function createInvitationCode(idToken: string): Promise<CreateInvit
 
         const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
-        // Generate a random 8-character alphanumeric code
-        const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+        // Generate a cryptographically strong 16-character hex code (64 bits)
+        const code = crypto.randomBytes(8).toString('hex').toUpperCase();
 
         await db.collection('invitation_codes').add({
             code,
@@ -85,14 +84,11 @@ export async function checkInvitationCode(code: string) {
 
 export async function deleteInvitationCode(id: string, idToken: string) {
     try {
-        const { getAdminFirestore, getAdminAuth } = await import('@/lib/firebaseAdmin');
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
+        const { verifySuperAdminSession } = await import('@/lib/server-auth');
 
         // Authorization check
-        const auth = getAdminAuth();
-        const decodedToken = await auth.verifyIdToken(idToken);
-        if (!SUPER_ADMIN_EMAILS.includes(decodedToken.email || '')) {
-            return { success: false, error: '権限がありません。最上位管理者のみ実行可能です。' };
-        }
+        await verifySuperAdminSession(idToken);
 
         const db = getAdminFirestore();
         const docRef = db.collection('invitation_codes').doc(id);
@@ -117,14 +113,11 @@ export async function deleteInvitationCode(id: string, idToken: string) {
 
 export async function deleteUsedInvitationCodes(idToken: string) {
     try {
-        const { getAdminFirestore, getAdminAuth } = await import('@/lib/firebaseAdmin');
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
+        const { verifySuperAdminSession } = await import('@/lib/server-auth');
 
         // Authorization check
-        const auth = getAdminAuth();
-        const decodedToken = await auth.verifyIdToken(idToken);
-        if (!SUPER_ADMIN_EMAILS.includes(decodedToken.email || '')) {
-            return { success: false, error: '権限がありません。最上位管理者のみ実行可能です。' };
-        }
+        await verifySuperAdminSession(idToken);
 
         const db = getAdminFirestore();
         const snapshot = await db.collection('invitation_codes').where('isUsed', '==', true).get();
@@ -152,13 +145,11 @@ export async function deleteUsedInvitationCodes(idToken: string) {
 export async function removeUser(uid: string, idToken: string) {
     try {
         const { getAdminAuth, getAdminFirestore } = await import('@/lib/firebaseAdmin');
+        const { verifySuperAdminSession } = await import('@/lib/server-auth');
         const auth = getAdminAuth();
 
         // Authorization check
-        const decodedToken = await auth.verifyIdToken(idToken);
-        if (!SUPER_ADMIN_EMAILS.includes(decodedToken.email || '')) {
-            return { success: false, error: '権限がありません。最上位管理者のみ実行可能です。' };
-        }
+        const decodedToken = await verifySuperAdminSession(idToken);
 
         if (uid === decodedToken.uid) {
             return { success: false, error: '自分自身を削除することはできません。' };

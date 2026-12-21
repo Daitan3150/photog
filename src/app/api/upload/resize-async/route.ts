@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminAuth } from '@/lib/firebaseAdmin';
+import { verifyAdminSession } from '@/lib/server-auth';
 
 export const maxDuration = 60;
 
@@ -11,8 +11,11 @@ export async function POST(req: NextRequest) {
         }
 
         const idToken = authHeader.split('Bearer ')[1];
-        const auth = getAdminAuth();
-        await auth.verifyIdToken(idToken);
+        try {
+            await verifyAdminSession(idToken);
+        } catch {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
 
         const data = await req.json() as any;
 

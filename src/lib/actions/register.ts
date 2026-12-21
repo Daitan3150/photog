@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-
+import * as crypto from 'crypto';
 
 // Removed top-level imports to prevent client-side leak
 // Removed top-level admin import to prevent client-side leak
@@ -11,15 +11,22 @@ interface RegisterUserResult {
     error?: string;
 }
 
+function generateModelId(): string {
+    return `M-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
 export async function registerWithInvitation(formData: FormData): Promise<RegisterUserResult> {
-    const email = formData.get('email') as string;
-    const password = formData.get('password') as string;
-    const displayName = formData.get('displayName') as string;
-    const code = formData.get('code') as string;
+    const email = String(formData.get('email') || '').trim();
+    const password = String(formData.get('password') || '');
+    const displayName = String(formData.get('displayName') || '').trim();
+    const code = String(formData.get('code') || '').trim().toUpperCase();
     const snsLinksJson = formData.get('snsLinks') as string;
 
     if (!email || !password || !displayName || !code) {
         return { success: false, error: 'All fields are required.' };
+    }
+    if (password.length < 8) {
+        return { success: false, error: 'Password must be at least 8 characters.' };
     }
 
     const { getAdminFirestore, getAdminAuth } = await import('@/lib/firebaseAdmin');
@@ -47,52 +54,60 @@ export async function registerWithInvitation(formData: FormData): Promise<Regist
             displayName,
         });
 
-        // 3. Mark Code as Used & Create User Profile in Firestore
-        // Using a transaction to ensure atomicity
-        await db.runTransaction(async (transaction) => {
-            // Mark code used
-            transaction.update(codeDoc.ref, {
-                isUsed: true,
-                usedBy: userRecord.uid,
-                usedAt: new Date().toISOString(),
-            });
+        // 3. Atomically verify code is still unused, mark it used, and create profile
+        try {
+            await db.runTransaction(async (transaction) => {
+                const freshCodeSnap = await transaction.get(codeDoc.ref);
+                if (!freshCodeSnap.exists || freshCodeSnap.data()?.isUsed === true) {
+                    throw new Error('INVITATION_ALREADY_USED');
+                }
 
-            // Generate a unique model ID (e.g., M-A1B2)
-            const randomId = Math.random().toString(36).substring(2, 6).toUpperCase();
-            const modelId = `M-${randomId}`;
+                // Mark code used
+                transaction.update(codeDoc.ref, {
+                    isUsed: true,
+                    usedBy: userRecord.uid,
+                    usedAt: new Date().toISOString(),
+                });
 
-            // Create user profile
-            const userRef = db.collection('users').doc(userRecord.uid);
-            transaction.set(userRef, {
-                uid: userRecord.uid,
-                email,
-                displayName,
-                role: 'model', // Default role for invited users
-                modelId,
-                snsLinks: snsLinksJson ? JSON.parse(snsLinksJson) : [],
-                createdAt: new Date().toISOString(),
-                invitedByCode: codeDoc.id,
+                const userRef = db.collection('users').doc(userRecord.uid);
+                transaction.set(userRef, {
+                    uid: userRecord.uid,
+                    email,
+                    displayName,
+                    role: 'model', // Default role for invited users
+                    modelId: generateModelId(),
+                    snsLinks: snsLinksJson ? JSON.parse(snsLinksJson) : [],
+                    createdAt: new Date().toISOString(),
+                    invitedByCode: codeDoc.id,
+                });
             });
-        });
+        } catch (txError) {
+            // Roll back auth user if invitation was concurrently consumed
+            await auth.deleteUser(userRecord.uid).catch(() => {});
+            throw txError;
+        }
 
         revalidatePath('/admin/users');
         return { success: true };
 
     } catch (error: any) {
+        if (error?.message === 'INVITATION_ALREADY_USED') {
+            return { success: false, error: 'Invalid or already used invitation code.' };
+        }
         console.error('Registration failed:', error);
-        // Only return safe error messages
         return { success: false, error: error.message || 'Registration failed.' };
     }
 }
 
 export async function checkInvitationCode(code: string): Promise<{ success: boolean; error?: string }> {
-    if (!code) return { success: false, error: 'Code is required.' };
+    const normalized = String(code || '').trim().toUpperCase();
+    if (!normalized) return { success: false, error: 'Code is required.' };
     try {
         const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
 
         const codesSnapshot = await db.collection('invitation_codes')
-            .where('code', '==', code)
+            .where('code', '==', normalized)
             .where('isUsed', '==', false)
             .limit(1)
             .get();
@@ -107,20 +122,31 @@ export async function checkInvitationCode(code: string): Promise<{ success: bool
     }
 }
 
-export async function registerSocialUser(data: { uid: string; email: string; displayName: string; code: string; snsLinksJson?: string }): Promise<RegisterUserResult> {
-    const { uid, email, displayName, code, snsLinksJson } = data;
+export async function registerSocialUser(data: {
+    idToken: string;
+    displayName: string;
+    code: string;
+    snsLinksJson?: string;
+}): Promise<RegisterUserResult> {
+    const { idToken, displayName, code, snsLinksJson } = data;
+    const normalizedCode = String(code || '').trim().toUpperCase();
 
-    if (!uid || !code) {
-        return { success: false, error: 'User ID and code are required.' };
+    if (!idToken || !normalizedCode) {
+        return { success: false, error: 'Authentication token and code are required.' };
     }
 
     try {
+        const { verifyAuthenticatedUser } = await import('@/lib/server-auth');
+        const verified = await verifyAuthenticatedUser(idToken);
+        const uid = verified.uid;
+        const email = verified.email;
+
         const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
 
         // 1. Verify Invitation Code
         const codesSnapshot = await db.collection('invitation_codes')
-            .where('code', '==', code)
+            .where('code', '==', normalizedCode)
             .where('isUsed', '==', false)
             .limit(1)
             .get();
@@ -131,30 +157,29 @@ export async function registerSocialUser(data: { uid: string; email: string; dis
 
         const codeDoc = codesSnapshot.docs[0];
 
-        // 2. Mark Code as Used & Create User Profile in Firestore
+        // 2. Atomically re-check code, mark used & create user profile
         await db.runTransaction(async (transaction) => {
-            // Check if user already has a profile (to prevent duplicate processing)
+            const freshCodeSnap = await transaction.get(codeDoc.ref);
+            if (!freshCodeSnap.exists || freshCodeSnap.data()?.isUsed === true) {
+                throw new Error('INVITATION_ALREADY_USED');
+            }
+
             const userRef = db.collection('users').doc(uid);
             const userDoc = await transaction.get(userRef);
 
             if (!userDoc.exists) {
-                // Generate a unique model ID
-                const randomId = Math.random().toString(36).substring(2, 6).toUpperCase();
-                const modelId = `M-${randomId}`;
-
                 transaction.set(userRef, {
                     uid,
                     email: email || '',
-                    displayName: displayName || 'Social User',
+                    displayName: String(displayName || '').trim() || 'Social User',
                     role: 'model',
-                    modelId,
+                    modelId: generateModelId(),
                     snsLinks: snsLinksJson ? JSON.parse(snsLinksJson) : [],
                     createdAt: new Date().toISOString(),
                     invitedByCode: codeDoc.id,
                 });
             }
 
-            // Mark code used
             transaction.update(codeDoc.ref, {
                 isUsed: true,
                 usedBy: uid,
@@ -166,6 +191,9 @@ export async function registerSocialUser(data: { uid: string; email: string; dis
         return { success: true };
 
     } catch (error: any) {
+        if (error?.message === 'INVITATION_ALREADY_USED') {
+            return { success: false, error: 'Invalid or already used invitation code.' };
+        }
         console.error('Social registration failed:', error);
         return { success: false, error: error.message || 'Social registration failed.' };
     }

@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
         rules: {
             userAgent: '*',
             allow: '/',
-            disallow: '/private/',
+            disallow: ['/private/', '/admin/', '/dashboard/', '/api/'],
         },
         sitemap: 'https://next-portfolio-lime-one.vercel.app/sitemap.xml',
     };

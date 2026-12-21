@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminAuth, getAdminFirestore } from '@/lib/firebaseAdmin';
+import { getAdminFirestore } from '@/lib/firebaseAdmin';
+import { verifyAdminSession } from '@/lib/server-auth';
 import { syncPhotoToAlgolia } from '@/lib/algolia';
 import { clearCachedData } from '@/lib/worker-cache';
 import { revalidatePath } from 'next/cache';
@@ -27,16 +28,12 @@ export async function POST(request: NextRequest) {
     }
 
     const idToken = authHeader.split('Bearer ')[1];
-    const auth = getAdminAuth();
-    const decodedToken = await auth.verifyIdToken(idToken);
-    const uid = decodedToken.uid;
-    const db = getAdminFirestore();
-
-    const userDoc = await db.collection('users').doc(uid).get();
-    const userData = userDoc.data();
-    if (userData?.role !== 'admin') {
+    try {
+      await verifyAdminSession(idToken);
+    } catch {
       return NextResponse.json({ success: false, error: 'Admin privileges required' }, { status: 403 });
     }
+    const db = getAdminFirestore();
 
     const body = (await request.json()) as { oldLensModel?: unknown; newLensModel?: unknown };
     const oldLensModel = typeof body.oldLensModel === 'string' ? body.oldLensModel.trim() : '';

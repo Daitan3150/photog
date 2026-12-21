@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useAuth } from '@/components/admin/AuthProvider';
 import { getPublicModels } from '@/lib/actions/users';
 import { saveSubject } from '@/lib/actions/subjects';
 import { Search, Plus, Check } from 'lucide-react';
@@ -20,6 +21,7 @@ export default function SubjectSelect({
     placeholder = "被写体名を選択または入力...",
     required = false
 }: SubjectSelectProps) {
+    const { user } = useAuth();
     const [models, setModels] = useState<{ displayName: string }[]>([]);
     const [isOpen, setIsOpen] = useState(false);
     const [inputValue, setInputValue] = useState(value);
@@ -78,7 +80,13 @@ export default function SubjectSelect({
         if (!inputValue.trim() || exactMatch) return;
         setIsSaving(true);
         try {
-            const res = await saveSubject({ name: inputValue.trim() });
+            const token = await user?.getIdToken();
+            if (!token) {
+                alert('認証が必要です。再度ログインしてください。');
+                setIsSaving(false);
+                return;
+            }
+            const res = await saveSubject({ name: inputValue.trim() }, token);
             if (res.success) {
                 // Update local models list
                 setModels(prev => [...prev, { displayName: inputValue.trim() }]);

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/components/admin/AuthProvider';
 import { createBlog, updateBlog, getCategories } from '@/lib/actions/blog';
 import { getBlogDetail } from '@/lib/microcms';
 import { ArrowLeft, Save, Image as ImageIcon, Type, Layout, Tag } from 'lucide-react';
@@ -9,6 +10,7 @@ import Link from 'next/link';
 
 export default function BlogEditorPage({ params }: { params?: Promise<{ id: string }> }) {
     const router = useRouter();
+    const { user } = useAuth();
     const resolvedParams = params ? use(params) : null;
     const isEdit = !!resolvedParams?.id;
 
@@ -51,9 +53,16 @@ export default function BlogEditorPage({ params }: { params?: Promise<{ id: stri
         e.preventDefault();
         setSaving(true);
 
+        const token = await user?.getIdToken();
+        if (!token) {
+            alert('認証が必要です。再度ログインしてください。');
+            setSaving(false);
+            return;
+        }
+
         const result = isEdit
-            ? await updateBlog(resolvedParams!.id, formData)
-            : await createBlog(formData);
+            ? await updateBlog(resolvedParams!.id, formData, token)
+            : await createBlog(formData, token);
 
         if (result.success) {
             router.push('/admin/blog');

@@ -11,7 +11,7 @@ import { rebuildAlgoliaIndex } from '@/lib/actions/algolia';
 import { Photo } from '@/types/photo';
 
 export default function CoverSettingsPage() {
-    const { role } = useAuth();
+    const { user, role } = useAuth();
     const isAdmin = role === 'admin';
 
     const [settings, setSettings] = useState<SiteSettings | null>(null);
@@ -44,7 +44,13 @@ export default function CoverSettingsPage() {
         setMessage('');
         setError('');
 
-        const result = await updateSiteSettings(settings);
+        const token = await user?.getIdToken();
+        if (!token) {
+            setError('認証が必要です。再度ログインしてください。');
+            setSaving(false);
+            return;
+        }
+        const result = await updateSiteSettings(settings, token);
         if (result.success) {
             setMessage('設定を保存しました。');
         } else {
@@ -136,7 +142,13 @@ export default function CoverSettingsPage() {
         setMessage('');
         setError('');
 
-        const result = await rebuildAlgoliaIndex();
+        const token = await user?.getIdToken();
+        if (!token) {
+            setError('認証が必要です。再度ログインしてください。');
+            setSyncing(false);
+            return;
+        }
+        const result = await rebuildAlgoliaIndex(token);
         if (result.success) {
             setMessage(`検索インデックスの再構築が完了しました（${result.count}件）。`);
         } else {

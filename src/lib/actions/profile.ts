@@ -12,18 +12,9 @@ interface SaveProfileResult {
 
 export async function updateProfile(data: Profile, idToken: string): Promise<SaveProfileResult> {
     try {
-        const { getAdminFirestore, getAdminAuth } = await import('@/lib/firebaseAdmin');
-        const auth = getAdminAuth();
-        const decodedToken = await auth.verifyIdToken(idToken);
-        const email = decodedToken.email;
-
-        // Super Admin Email Check (from environment variable for security)
-        const SUPER_ADMIN_EMAILS = ['daitan10618@icloud.com', 'daitan10618@gmail.com', 'new.sasuke.sakura@gmail.com'];
-        const isSuperAdmin = SUPER_ADMIN_EMAILS.includes(email || '');
-
-        if (!isSuperAdmin) {
-            return { success: false, error: 'Unauthorized: Admin access only' };
-        }
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
+        const { verifySuperAdminSession } = await import('@/lib/server-auth');
+        await verifySuperAdminSession(idToken);
 
         const db = getAdminFirestore();
         const profileRef = db.collection('settings').doc('profile');

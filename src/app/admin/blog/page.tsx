@@ -30,7 +30,12 @@ export default function AdminBlogPage() {
     const handleDelete = async (id: string) => {
         if (!confirm('この記事を削除してもよろしいですか？')) return;
 
-        const result = await deleteBlog(id);
+        const token = await user?.getIdToken();
+        if (!token) {
+            alert('認証が必要です。再度ログインしてください。');
+            return;
+        }
+        const result = await deleteBlog(id, token);
         if (result.success) {
             fetchPosts();
         } else {

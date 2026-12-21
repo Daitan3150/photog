@@ -2,7 +2,7 @@ import { SignJWT, importPKCS8 } from 'jose';
 import { Env, PhotoData } from './types';
 
 // Helper to get Google Access Token
-async function getAccessToken(env: Env): Promise<string> {
+export async function getAccessToken(env: Env): Promise<string> {
     const privateKey = env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n');
     const clientEmail = env.FIREBASE_CLIENT_EMAIL;
 

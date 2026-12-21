@@ -7,6 +7,9 @@ import { resizeImage } from '@/lib/image-processing';
 import exifr from 'exifr';
 import { getAdminAuth } from '@/lib/firebaseAdmin';
 import { backupToR2 } from '@/lib/r2-backup';
+import { sanitizeUploadFileName, isAllowedImageMime } from '@/lib/server/cloudinary-sign';
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50MB
 
 cloudinary.config({
     cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
@@ -35,11 +38,18 @@ export async function POST(req: NextRequest) {
         if (!file) {
             return NextResponse.json({ error: 'No file provided' }, { status: 400 });
         }
+        if (!isAllowedImageMime(file.type)) {
+            return NextResponse.json({ error: 'Unsupported file type' }, { status: 400 });
+        }
+        if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
+            return NextResponse.json({ error: 'File size exceeds limit' }, { status: 400 });
+        }
 
+        const safeFileName = sanitizeUploadFileName(file.name);
         const buffer = Buffer.from(await file.arrayBuffer());
         const tempId = Math.random().toString(36).substring(7);
-        const originalFilePath = path.join(os.tmpdir(), `upload_orig_${tempId}_${file.name}`);
-        const resizedFilePath = path.join(os.tmpdir(), `upload_resized_${tempId}_${file.name}`);
+        const originalFilePath = path.join(os.tmpdir(), `upload_orig_${tempId}_${safeFileName}`);
+        const resizedFilePath = path.join(os.tmpdir(), `upload_resized_${tempId}_${safeFileName}`);
 
         const isLarge = file.size > 10 * 1024 * 1024;
 

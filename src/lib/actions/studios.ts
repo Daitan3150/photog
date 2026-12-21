@@ -41,10 +41,10 @@ export async function getStudios(idToken?: string): Promise<Studio[]> {
  */
 export async function saveStudio(data: StudioFormData, idToken: string): Promise<{ success: boolean; id?: string; error?: string }> {
     try {
-        const { getAdminAuth, getAdminFirestore } = await import('@/lib/firebaseAdmin');
-        const auth = getAdminAuth();
-        await auth.verifyIdToken(idToken); // 認証チェック
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
 
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
         const studioRef = db.collection('studios').doc();
 
@@ -70,10 +70,10 @@ export async function saveStudio(data: StudioFormData, idToken: string): Promise
  */
 export async function updateStudio(id: string, data: Partial<StudioFormData>, idToken: string): Promise<{ success: boolean; error?: string }> {
     try {
-        const { getAdminAuth, getAdminFirestore } = await import('@/lib/firebaseAdmin');
-        const auth = getAdminAuth();
-        await auth.verifyIdToken(idToken); // 認証チェック
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
 
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
         const studioRef = db.collection('studios').doc(id);
 
@@ -81,6 +81,7 @@ export async function updateStudio(id: string, data: Partial<StudioFormData>, id
             ...data,
             updatedAt: new Date(),
         });
+        await clearCachedData('studios_list');
 
         revalidatePath('/admin/studios');
         return { success: true };
@@ -95,60 +96,18 @@ export async function updateStudio(id: string, data: Partial<StudioFormData>, id
  */
 export async function deleteStudio(id: string, idToken: string): Promise<{ success: boolean; error?: string }> {
     try {
-        const { getAdminAuth, getAdminFirestore } = await import('@/lib/firebaseAdmin');
-        const auth = getAdminAuth();
-        await auth.verifyIdToken(idToken); // 認証チェック
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
 
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
         await db.collection('studios').doc(id).delete();
+        await clearCachedData('studios_list');
 
         revalidatePath('/admin/studios');
         return { success: true };
     } catch (error: any) {
         console.error('Error deleting studio:', error);
-        return { success: false, error: error.message };
-    }
-}
-
-/**
- * スタジオが未登録なら自動で作成する
- */
-export async function ensureStudioExists(studioName: string, data: Partial<StudioFormData> = {}) {
-    try {
-        const trimmedName = studioName?.trim();
-        if (!trimmedName) {
-            return { success: true, exists: true };
-        }
-
-        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
-        const db = getAdminFirestore();
-
-        const normalizedName = trimmedName.toLowerCase();
-        const snapshot = await db.collection('studios').get();
-        const existingDoc = snapshot.docs.find(doc => String(doc.data().name || '').trim().toLowerCase() === normalizedName);
-
-        if (existingDoc) {
-            return { success: true, exists: true, id: existingDoc.id };
-        }
-
-        const newStudio = {
-            name: trimmedName,
-            url: data.url || '',
-            addressZip: data.addressZip || '',
-            addressPref: data.addressPref || '',
-            addressCity: data.addressCity || '',
-            address: data.address || '',
-            latitude: data.latitude ?? null,
-            longitude: data.longitude ?? null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        };
-
-        const ref = await db.collection('studios').add(newStudio);
-        revalidatePath('/admin/studios');
-        return { success: true, exists: false, id: ref.id };
-    } catch (error: any) {
-        console.error('Error ensuring studio exists:', error);
         return { success: false, error: error.message };
     }
 }

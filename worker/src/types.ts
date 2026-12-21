@@ -7,6 +7,8 @@ export interface Env {
     ALLOWED_ORIGIN: string;
     CLOUDINARY_API_KEY: string;
     CLOUDINARY_API_SECRET: string;
+    CLOUDINARY_UPLOAD_PRESET?: string;
+    SUPER_ADMIN_EMAILS?: string;
     DB: D1Database;
     PORTFOLIO_CACHE: KVNamespace;
     PHOTO_COUNTER: DurableObjectNamespace;

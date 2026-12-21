@@ -3,7 +3,17 @@
 import { client } from '@/lib/microcms';
 import { revalidatePath } from 'next/cache';
 
-export async function createBlog(data: { title: string; content: string; categoryId?: string; eyecatchUrl?: string }) {
+export async function createBlog(
+    data: { title: string; content: string; categoryId?: string; eyecatchUrl?: string },
+    idToken: string
+) {
+    try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+    } catch (error: any) {
+        return { success: false, error: error.message || '管理者権限が必要です。' };
+    }
+
     if (!client) return { success: false, error: 'MicroCMS client not initialized' };
 
     try {
@@ -28,7 +38,18 @@ export async function createBlog(data: { title: string; content: string; categor
     }
 }
 
-export async function updateBlog(id: string, data: { title?: string; content?: string; categoryId?: string; eyecatchUrl?: string }) {
+export async function updateBlog(
+    id: string,
+    data: { title?: string; content?: string; categoryId?: string; eyecatchUrl?: string },
+    idToken: string
+) {
+    try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+    } catch (error: any) {
+        return { success: false, error: error.message || '管理者権限が必要です。' };
+    }
+
     if (!client) return { success: false, error: 'MicroCMS client not initialized' };
 
     try {
@@ -53,7 +74,14 @@ export async function updateBlog(id: string, data: { title?: string; content?: s
     }
 }
 
-export async function deleteBlog(id: string) {
+export async function deleteBlog(id: string, idToken: string) {
+    try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+    } catch (error: any) {
+        return { success: false, error: error.message || '管理者権限が必要です。' };
+    }
+
     if (!client) return { success: false, error: 'MicroCMS client not initialized' };
 
     try {

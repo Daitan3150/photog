@@ -26,15 +26,33 @@ export async function POST(req: NextRequest) {
         }
 
         const idToken = authHeader.split('Bearer ')[1];
-        const { getAdminAuth } = await import('@/lib/firebaseAdmin');
-        const auth = getAdminAuth();
-        await auth.verifyIdToken(idToken);
+        const { verifyAuthenticatedUser, isAdminUser } = await import('@/lib/server-auth');
+        const { sanitizeUploadFileName } = await import('@/lib/server/cloudinary-sign');
+        const verified = await verifyAuthenticatedUser(idToken);
+        const { isAdmin } = await isAdminUser(verified.uid, verified.email);
 
-        const { url, publicId, fileName, source } = await req.json() as any;
+        const { publicId, fileName, source } = await req.json() as {
+            publicId?: unknown;
+            fileName?: unknown;
+            source?: unknown;
+        };
 
+        if (typeof publicId !== 'string' || !publicId || publicId.includes('..') || publicId.includes('\\') || publicId.startsWith('/')) {
+            return NextResponse.json({ error: 'Invalid publicId' }, { status: 400 });
+        }
+
+        const expectedPrefix = `temp_uploads/${verified.uid}/`;
+        if (!isAdmin && !publicId.startsWith(expectedPrefix)) {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
+        if (isAdmin && !publicId.startsWith('temp_uploads/')) {
+            return NextResponse.json({ error: 'Invalid upload path' }, { status: 400 });
+        }
+
+        const safeFileName = sanitizeUploadFileName(typeof fileName === 'string' ? fileName : 'image.jpg');
         const tempId = Math.random().toString(36).substring(7);
-        const originalFilePath = path.join(os.tmpdir(), `remote_orig_${tempId}_${fileName || 'image.jpg'}`);
-        const resizedFilePath = path.join(os.tmpdir(), `remote_resized_${tempId}_${fileName || 'image.jpg'}`);
+        const originalFilePath = path.join(os.tmpdir(), `remote_orig_${tempId}_${safeFileName}`);
+        const resizedFilePath = path.join(os.tmpdir(), `remote_resized_${tempId}_${safeFileName}`);
         tempFiles.push(originalFilePath, resizedFilePath);
 
         if (source === 'r2') {

@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { useAuth } from '@/components/admin/AuthProvider';
 import { sendBackupEmail } from '@/lib/actions/email';
 
 export default function BackupEmailButton() {
+    const { user } = useAuth();
     const [email, setEmail] = useState('');
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState('');
@@ -14,7 +16,13 @@ export default function BackupEmailButton() {
         setMessage('');
 
         try {
-            const result = await sendBackupEmail(email);
+            const token = await user?.getIdToken();
+            if (!token) {
+                setMessage('❌ 認証が必要です。再度ログインしてください。');
+                setLoading(false);
+                return;
+            }
+            const result = await sendBackupEmail(email, token);
 
             if (result.success) {
                 setMessage('✅ 送信しました！メールボックスを確認してください。');

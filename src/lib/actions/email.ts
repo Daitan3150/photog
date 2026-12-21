@@ -4,8 +4,15 @@ import { Resend } from 'resend';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-export async function sendBackupEmail(email: string) {
+export async function sendBackupEmail(email: string, idToken: string) {
     try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return { success: false, error: '有効なメールアドレスを指定してください。' };
+        }
+
         if (!process.env.RESEND_API_KEY) {
             throw new Error('Resend API Key is not set');
         }

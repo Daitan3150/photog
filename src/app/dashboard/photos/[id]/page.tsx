@@ -101,6 +101,7 @@ export default function EditPhotoPage({ params }: { params: Promise<{ id: string
 
         setReplacing(true);
         try {
+            const idToken = await user.getIdToken();
             let result: any;
 
             // [ENHANCED] Support for large files (>3MB) during replacement
@@ -114,6 +115,10 @@ export default function EditPhotoPage({ params }: { params: Promise<{ id: string
 
                 const processResponse = await fetch('/api/upload/resize-remote', {
                     method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${idToken}`,
+                    },
                     body: JSON.stringify({
                         url: downloadUrl,
                         publicId: storagePath,
@@ -129,6 +134,9 @@ export default function EditPhotoPage({ params }: { params: Promise<{ id: string
 
                 const response = await fetch('/api/upload/resize', {
                     method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${idToken}`,
+                    },
                     body: formData,
                 });
 

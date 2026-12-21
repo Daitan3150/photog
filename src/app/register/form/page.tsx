@@ -75,9 +75,9 @@ function RegisterForm() {
 
             const snsLinksJson = JSON.stringify(snsLinks.filter(l => l.value.trim() !== ''));
 
+            const idToken = await user.getIdToken();
             const result = await registerSocialUser({
-                uid: user.uid,
-                email: user.email || '',
+                idToken,
                 displayName: displayName || user.displayName || 'Model User',
                 code,
                 snsLinksJson,

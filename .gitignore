@@ -42,6 +42,15 @@ yarn-error.log*
 /deploy
 /worker/dist
 
+# local cache / build / debug dumps
+.npm_cache
+output_collections.txt
+meta.json
+worker/tail.log
+worker/kv_*_output*.txt
+create-test-user.js
+test_auth.js
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

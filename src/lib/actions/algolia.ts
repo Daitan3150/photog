@@ -24,8 +24,11 @@ function createAdminClient() {
     return algoliasearch(appId, adminKey);
 }
 
-export async function rebuildAlgoliaIndex() {
+export async function rebuildAlgoliaIndex(idToken: string) {
     try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+
         const db = getAdminFirestore();
         const client = createAdminClient();
 

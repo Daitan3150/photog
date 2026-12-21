@@ -61,8 +61,11 @@ export async function getSiteSettings(): Promise<SiteSettings> {
     }
 }
 
-export async function updateSiteSettings(settings: Partial<SiteSettings>) {
+export async function updateSiteSettings(settings: Partial<SiteSettings>, idToken: string) {
     try {
+        const { verifyAdminSession } = await import("@/lib/server-auth");
+        await verifyAdminSession(idToken);
+
         const { getAdminFirestore } = await import("@/lib/firebaseAdmin");
         const adminDb = getAdminFirestore();
         const docRef = adminDb.collection("settings").doc(SETTINGS_DOC_ID);

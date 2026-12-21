@@ -49,60 +49,35 @@ export interface SubjectFormData {
 
 const COLLECTION_NAME = 'subjects';
 
-export async function getSubjects() {
+export async function getSubjects(idToken: string) {
     try {
-        const cacheKey = 'subjects_list';
-        const cached = await getCachedData<any>(cacheKey);
-        if (cached) {
-            return { success: true, data: cached };
-        }
+        const { verifyAuthenticatedUser } = await import('@/lib/server-auth');
+        await verifyAuthenticatedUser(idToken);
 
-        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
-        const db = getAdminFirestore();
-        const snapshot = await db.collection(COLLECTION_NAME).orderBy('name', 'asc').get();
-
-        const subjects = snapshot.docs.map(doc => {
-            const d = doc.data();
-            return {
-                id: doc.id,
-                name: d.name || '',
-                snsUrl: d.snsUrl || '',
-                notes: d.notes || '',
-                realName: d.realName || '',
-                showRealName: d.showRealName === true,
-                birthday: d.birthday || '',
-                birthYear: d.birthYear || '',
-                birthMonth: d.birthMonth || '',
-                birthDay: d.birthDay || '',
-                modelId: d.modelId || '',
-                approximateAge: d.approximateAge || '',
-                showBirthYear: d.showBirthYear === true,
-                showAge: d.showAge !== false,
-                ageDisplayMode: d.ageDisplayMode || 'blurred',
-                deceasedDate: d.deceasedDate || '',
-                deceasedYear: d.deceasedYear || '',
-                deceasedMonth: d.deceasedMonth || '',
-                deceasedDay: d.deceasedDay || '',
-                createdAt: d.createdAt?.toDate?.()?.toISOString() ?? d.createdAt ?? '',
-                updatedAt: d.updatedAt?.toDate?.()?.toISOString() ?? d.updatedAt ?? '',
-            };
-        }) as Subject[];
-
-        await setCachedData(cacheKey, subjects, 3600);
+        const { fetchAllSubjectsInternal } = await import('@/lib/server/ensure-master');
+        const subjects = await fetchAllSubjectsInternal() as Subject[];
         return { success: true, data: subjects };
     } catch (error: any) {
         console.error('Error fetching subjects:', error);
-        return { success: false, data: [], error: error.message };
+        return { success: false, data: [] as Subject[], error: error.message };
     }
 }
 
-export async function saveSubject(data: SubjectFormData) {
+export async function saveSubject(data: SubjectFormData, idToken: string) {
     try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+
         const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
 
+        const trimmedName = String(data.name || '').trim();
+        if (!trimmedName || trimmedName.length > 100) {
+            return { success: false, error: 'モデル名が無効です。' };
+        }
+
         // Check if name already exists (optional, but good for consistency)
-        const existing = await db.collection(COLLECTION_NAME).where('name', '==', data.name).get();
+        const existing = await db.collection(COLLECTION_NAME).where('name', '==', trimmedName).get();
         if (!existing.empty) {
             // If exists, we could return error or just update. Let's return error for explicit management.
             return { success: false, error: 'この名前のモデルは既に登録されています。' };
@@ -110,6 +85,7 @@ export async function saveSubject(data: SubjectFormData) {
 
         const docRef = await db.collection(COLLECTION_NAME).add({
             ...data,
+            name: trimmedName,
             modelId: data.modelId || null,
             createdAt: new Date(),
         });
@@ -126,8 +102,11 @@ export async function saveSubject(data: SubjectFormData) {
     }
 }
 
-export async function updateSubject(id: string, data: Partial<SubjectFormData>) {
+export async function updateSubject(id: string, data: Partial<SubjectFormData>, idToken: string) {
     try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+
         const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
 
@@ -149,8 +128,11 @@ export async function updateSubject(id: string, data: Partial<SubjectFormData>) 
     }
 }
 
-export async function deleteSubject(id: string) {
+export async function deleteSubject(id: string, idToken: string) {
     try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+
         const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
         const db = getAdminFirestore();
 

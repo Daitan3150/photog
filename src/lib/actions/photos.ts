@@ -18,9 +18,8 @@ import { getCoordinates } from '../utils/location';
 import { getCachedData, setCachedData, clearCachedData } from '../worker-cache';
 import { syncPhotoToAlgolia } from '../algolia';
 import { appendToMetadataRegistry } from './metadata';
-import { ensureLocationExists } from './locations';
-import { ensureStudioExists } from './studios';
-import { ensureCameraExists } from './cameras'; // [NEW]
+import { ensureLocationExists, ensureStudioExists, ensureCameraExists } from '../server/ensure-master';
+import { isSuperAdminEmail } from '../server-auth';
 import { revalidatePath } from 'next/cache';
 import { buildFullAddress } from '../utils/address';
 import { parseExifDate } from '../utils/exif';
@@ -103,7 +102,13 @@ async function purgePublicCache() {
     }
 }
 
-const SUPER_ADMIN_EMAILS = ['daitan10618@icloud.com', 'daitan10618@gmail.com', 'new.sasuke.sakura@gmail.com'];
+function sanitizePublicPhoto(photo: Record<string, any>) {
+    const safe = { ...photo };
+    delete safe.uploaderEmail;
+    delete safe.uploaderId;
+    return safe;
+}
+
 const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || 'daitan10618@icloud.com';
 
 interface SavePhotoResult {
@@ -192,7 +197,7 @@ export async function savePhoto(data: PhotoFormData, idToken: string): Promise<S
         const userData = userDoc.data();
 
         // [AUTO-GRANT ADMIN] for specific email in server action
-        const isSuperAdminByEmail = SUPER_ADMIN_EMAILS.includes(decodedToken.email || '') || decodedToken.email === SUPER_ADMIN_EMAIL;
+        const isSuperAdminByEmail = isSuperAdminEmail(decodedToken.email) || decodedToken.email === SUPER_ADMIN_EMAIL;
 
         const modelId = userData?.modelId || null;
         const role = userData?.role || (isSuperAdminByEmail ? 'admin' : null);
@@ -511,7 +516,7 @@ export async function getPhotos(idToken: string, options: { limit?: number; curs
         const userDoc = await db.collection('users').doc(uid).get();
         const userData = userDoc.data();
         const email = decodedToken.email;
-        const isSuperAdmin = SUPER_ADMIN_EMAILS.includes(email || '') || email === SUPER_ADMIN_EMAIL;
+        const isSuperAdmin = isSuperAdminEmail(email) || email === SUPER_ADMIN_EMAIL;
         const isAdmin = userData?.role === 'admin' || isSuperAdmin;
 
         console.log(`[getPhotos] Starting fetch for UID: ${uid} (Admin: ${isAdmin})`);
@@ -686,18 +691,27 @@ export async function bulkUpdateCategory(
         // 権限確認
         const userDoc = await db.collection('users').doc(uid).get();
         const userData = userDoc.data();
-        const isAdmin = userData?.role === 'admin';
+        const isAdmin = userData?.role === 'admin' || isSuperAdminEmail(decodedToken.email);
 
         const batch = db.batch();
+        const updatedIds: string[] = [];
         for (const photoId of photoIds) {
             const ref = db.collection('photos').doc(photoId);
-            // 管理者でない場合は自分の写真のみ更新可能（バッチ内では簡易チェック）
+            const photoSnap = await ref.get();
+            if (!photoSnap.exists) continue;
+            const photoData = photoSnap.data();
+            if (!isAdmin && photoData?.uploaderId !== uid) {
+                return { success: false, error: 'Unauthorized to update one or more photos' };
+            }
             batch.update(ref, {
                 categoryId: categoryId || null,
                 updatedAt: new Date()
             });
+            updatedIds.push(photoId);
         }
-        await batch.commit();
+        if (updatedIds.length > 0) {
+            await batch.commit();
+        }
 
         revalidatePath('/');
         revalidatePath('/portfolio');
@@ -705,7 +719,7 @@ export async function bulkUpdateCategory(
         await purgePublicCache();
 
         // Algolia同期
-        for (const photoId of photoIds) {
+        for (const photoId of updatedIds) {
             const ref = db.collection('photos').doc(photoId);
             const updatedDoc = await ref.get();
             const updatedData = updatedDoc.data();
@@ -718,7 +732,7 @@ export async function bulkUpdateCategory(
             }
         }
 
-        return { success: true, count: photoIds.length };
+        return { success: true, count: updatedIds.length };
     } catch (error: any) {
         console.error('Error bulk updating category:', error);
         return { success: false, error: error.message };
@@ -1039,7 +1053,7 @@ async function enrichPhotosWithUploader(photos: any[], db: any) {
     // 2. Map uploader attribution without extra Firestore reads
     return photos.map(photo => {
         const uploaderEmail = photo.uploaderEmail || '';
-        const is_admin = SUPER_ADMIN_EMAILS.includes(uploaderEmail || '');
+        const is_admin = isSuperAdminEmail(uploaderEmail);
 
         const finalName = is_admin
             ? adminName
@@ -1165,12 +1179,14 @@ export async function searchPhotos(query: string, options: { category?: string; 
                 p.categoryId &&
                 String(p.categoryId).trim() !== '' &&
                 p.categoryId !== 'archived' &&
+                p.status !== 'delete_requested' &&
+                p.status !== 'deleted' &&
                 p.url &&
                 String(p.url).trim() !== ''
             );
 
             const enrichedResults = await enrichPhotosWithCameraMaster(results_data, db);
-            const serialized = serializeData(enrichedResults);
+            const serialized = serializeData(enrichedResults.map(sanitizePublicPhoto));
             await setCachedData(cacheKey, serialized, 3600);
             return serialized;
         }
@@ -1221,7 +1237,11 @@ export async function searchPhotos(query: string, options: { category?: string; 
             });
 
         results_data = await enrichPhotosWithCameraMaster(results_data, db);
-        return serializeData(results_data);
+        return serializeData(
+            results_data
+                .filter((p: any) => p.categoryId !== 'archived' && p.status !== 'delete_requested' && p.status !== 'deleted')
+                .map(sanitizePublicPhoto)
+        );
 
     } catch (error) {
         console.error('Error searching photos:', error);
@@ -1232,15 +1252,11 @@ export async function searchPhotos(query: string, options: { category?: string; 
 
 export async function bulkDeletePhotos(photoIds: string[], idToken: string) {
     try {
-        const { getAdminAuth, getAdminFirestore } = await import('@/lib/firebaseAdmin');
-        const auth = getAdminAuth();
-        const decodedToken = await auth.verifyIdToken(idToken);
-        const uid = decodedToken.uid;
-        const email = decodedToken.email;
-        const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || 'daitan10618@icloud.com';
-        const isSuperAdmin = email === SUPER_ADMIN_EMAIL;
+        const { verifySuperAdminSession } = await import('@/lib/server-auth');
+        const { getAdminFirestore } = await import('@/lib/firebaseAdmin');
+        const verified = await verifySuperAdminSession(idToken).catch(() => null);
 
-        if (!isSuperAdmin) {
+        if (!verified) {
             return { success: false, error: 'Unauthorized: Admin access required' };
         }
 
@@ -1533,9 +1549,7 @@ export async function getPhotoById(photoId: string, idToken: string): Promise<an
         const auth = getAdminAuth();
         const decodedToken = await auth.verifyIdToken(idToken);
         const uid = decodedToken.uid;
-        const email = decodedToken.email;
-        const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || 'daitan10618@icloud.com';
-        const isSuperAdmin = email === SUPER_ADMIN_EMAIL;
+        const isSuperAdmin = isSuperAdminEmail(decodedToken.email);
 
         const db = getAdminFirestore();
         const photoDoc = await db.collection('photos').doc(photoId).get();
@@ -1584,9 +1598,12 @@ export async function getPublicPhotoById(photoId: string): Promise<any> {
         if (!doc.exists) return null;
 
         const data = doc.data();
+        if (!data || data.categoryId === 'archived' || data.status === 'delete_requested' || data.status === 'deleted') {
+            return null;
+        }
         const catId = String(data?.categoryId || '');
 
-        const photo = {
+        const photo = sanitizePublicPhoto({
             id: photoId,
             ...data,
             address: data?.address || '',
@@ -1596,7 +1613,7 @@ export async function getPublicPhotoById(photoId: string): Promise<any> {
             shotAt: serializeData(data?.shotAt),
             createdAt: serializeData(data?.createdAt),
             updatedAt: serializeData(data?.updatedAt),
-        };
+        });
 
         const serializedPhoto = serializeData(photo);
         await setCachedData(cacheKey, serializedPhoto, 600);
@@ -1645,7 +1662,13 @@ export async function getRecentPhotos(limit: number = 6) {
                     updatedAt: serializeData(data.updatedAt),
                 };
             })
-            .filter((p: any) => p.categoryId && String(p.categoryId).trim() !== '');
+            .filter((p: any) =>
+                p.categoryId &&
+                String(p.categoryId).trim() !== '' &&
+                p.categoryId !== 'archived' &&
+                p.status !== 'delete_requested' &&
+                p.status !== 'deleted'
+            );
 
         // Apply featured genres sort
         const featuredGenres = ['portrait', 'snapshot'];
@@ -1660,7 +1683,7 @@ export async function getRecentPhotos(limit: number = 6) {
             return 0;
         });
 
-        const serialized = serializeData(photos.slice(0, limit));
+        const serialized = serializeData(photos.slice(0, limit).map(sanitizePublicPhoto));
         await setCachedData(cacheKey, serialized, 600);
         return serialized;
     } catch (error) {
@@ -1685,16 +1708,18 @@ export async function getPhotoPublic(photoId: string): Promise<any> {
 
         const data = photoDoc.data();
 
-        // Reverted to simpler check: Must have categoryId.
+        // Reverted to simpler check: Must have categoryId and not be archived/deleted.
         const hasCategory = data?.categoryId && String(data.categoryId).trim() !== '';
 
-        if (!hasCategory) return null;
+        if (!hasCategory || data?.categoryId === 'archived' || data?.status === 'delete_requested' || data?.status === 'deleted') {
+            return null;
+        }
 
         const catId = String(data?.categoryId || '');
 
         const safeExif = serializeData(data.exif);
 
-        return {
+        return sanitizePublicPhoto({
             id: photoDoc.id,
             ...data,
             exif: safeExif,
@@ -1702,7 +1727,7 @@ export async function getPhotoPublic(photoId: string): Promise<any> {
             shotAt: serializeData(data.shotAt),
             createdAt: serializeData(data.createdAt) || new Date().toISOString(),
             updatedAt: serializeData(data.updatedAt) || new Date().toISOString(),
-        };
+        });
     } catch (error) {
         console.error('Error fetching public photo by ID:', error);
         return null;

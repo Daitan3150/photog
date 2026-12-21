@@ -2,6 +2,25 @@ import { NextRequest, NextResponse } from 'next/server';
 
 type StatType = 'view' | 'like';
 
+const SAFE_PHOTO_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 30;
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+function isRateLimited(key: string): boolean {
+    const now = Date.now();
+    const entry = rateLimitMap.get(key);
+    if (!entry || entry.resetAt <= now) {
+        rateLimitMap.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+        return false;
+    }
+    if (entry.count >= RATE_LIMIT_MAX) {
+        return true;
+    }
+    entry.count += 1;
+    return false;
+}
+
 function emptyStats() {
     return { views: 0, likes: 0 };
 }
@@ -15,8 +34,8 @@ async function getStatsDoc(photoId: string) {
 export async function GET(request: NextRequest) {
     try {
         const photoId = request.nextUrl.searchParams.get('id');
-        if (!photoId) {
-            return NextResponse.json({ error: 'Missing photo id' }, { status: 400 });
+        if (!photoId || !SAFE_PHOTO_ID_REGEX.test(photoId)) {
+            return NextResponse.json({ error: 'Invalid photo id' }, { status: 400 });
         }
 
         const doc = await getStatsDoc(photoId);
@@ -39,8 +58,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
     try {
         const photoId = request.nextUrl.searchParams.get('id');
-        if (!photoId) {
-            return NextResponse.json({ error: 'Missing photo id' }, { status: 400 });
+        if (!photoId || !SAFE_PHOTO_ID_REGEX.test(photoId)) {
+            return NextResponse.json({ error: 'Invalid photo id' }, { status: 400 });
+        }
+
+        const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+        if (isRateLimited(`${ip}:${photoId}`)) {
+            return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
         }
 
         const body = await request.json().catch(() => ({})) as { type?: StatType };
@@ -50,6 +74,10 @@ export async function POST(request: NextRequest) {
         }
 
         const doc = await getStatsDoc(photoId);
+        const photoSnap = await doc.firestore.collection('photos').doc(photoId).get();
+        if (!photoSnap.exists) {
+            return NextResponse.json({ error: 'Photo not found' }, { status: 404 });
+        }
         const now = new Date();
 
         const updatedStats = await doc.firestore.runTransaction(async transaction => {

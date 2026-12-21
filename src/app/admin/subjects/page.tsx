@@ -38,6 +38,7 @@ function SubjectEditModal({
     onSaved: () => void;
     onDeleted?: () => void;
 }) {
+    const { user } = useAuth();
     const [form, setForm] = useState({
         name: subject.name || '',
         realName: subject.realName || '',
@@ -95,9 +96,15 @@ function SubjectEditModal({
                 ageDisplayMode,
             };
 
+            const token = await user?.getIdToken();
+            if (!token) {
+                setError('認証が必要です。再度ログインしてください。');
+                setSaving(false);
+                return;
+            }
             const result = isNew
-                ? await saveSubject(saveData)
-                : await updateSubject(subject.id!, saveData);
+                ? await saveSubject(saveData, token)
+                : await updateSubject(subject.id!, saveData, token);
             if (result.success) {
                 await onSaved();
                 onClose();
@@ -112,7 +119,12 @@ function SubjectEditModal({
     const handleDelete = async () => {
         if (!subject.id) return;
         if (!confirm(`「${form.name}」を削除しますか？この操作は取り消せません。`)) return;
-        const result = await deleteSubject(subject.id);
+        const token = await user?.getIdToken();
+        if (!token) {
+            setError('認証が必要です。再度ログインしてください。');
+            return;
+        }
+        const result = await deleteSubject(subject.id, token);
         if (result.success) {
             if (onDeleted) await onDeleted();
         }
@@ -286,19 +298,25 @@ export default function SubjectsPage() {
     const [editingSubject, setEditingSubject] = useState<Subject | null | 'new'>(null);
 
     const fetchSubjects = async () => {
-        const result = await getSubjects();
+        const token = await user?.getIdToken();
+        if (!token) return;
+        const result = await getSubjects(token);
         if (result.success) setSubjects(result.data);
     };
 
     const fetchUsers = async () => {
-        const result = await getUsers();
+        const token = await user?.getIdToken();
+        if (!token) return;
+        const result = await getUsers(token);
         if (result.success && result.users) setUserModels(result.users);
     };
 
     useEffect(() => {
+        if (!user) return;
         let ignore = false;
 
-        Promise.all([getSubjects(), getUsers()])
+        user.getIdToken()
+            .then((token) => Promise.all([getSubjects(token), getUsers(token)]))
             .then(([subjectsResult, usersResult]) => {
                 if (ignore) return;
                 if (subjectsResult.success) setSubjects(subjectsResult.data);
@@ -311,7 +329,7 @@ export default function SubjectsPage() {
         return () => {
             ignore = true;
         };
-    }, []);
+    }, [user]);
 
     if (!user) return null;
 

@@ -2,8 +2,9 @@
 
 import { getAdminAuth } from '@/lib/firebaseAdmin';
 import { Resend } from 'resend';
+import crypto from 'crypto';
+import { isSuperAdminEmail } from '@/lib/server-auth';
 
-const SUPER_ADMIN_EMAILS = ['daitan10618@icloud.com', 'daitan10618@gmail.com', 'new.sasuke.sakura@gmail.com'];
 const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || 'daitan10618@icloud.com';
 
 /**
@@ -94,8 +95,11 @@ export async function emergencySignIn(email: string, secretKey: string) {
             return { success: false, error: '緊急ログイン機能は無効化されています。' };
         }
 
-        const isSuperAdmin = SUPER_ADMIN_EMAILS.includes(email) || email === SUPER_ADMIN_EMAIL;
-        if (!isSuperAdmin || secretKey !== emergencyKey) {
+        const isSuperAdmin = isSuperAdminEmail(email) || email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        const providedBuf = Buffer.from(String(secretKey || ''), 'utf8');
+        const expectedBuf = Buffer.from(emergencyKey, 'utf8');
+        const keyMatches = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
+        if (!isSuperAdmin || !keyMatches) {
             return { success: false, error: '認証情報が一致しません。' };
         }
 

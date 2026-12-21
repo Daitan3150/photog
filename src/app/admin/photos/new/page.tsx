@@ -455,12 +455,13 @@ export default function NewPhotoPage() {
     useEffect(() => {
         const loadInitialData = async () => {
             try {
-const [catResult, subResult, studiosData, locationsData] = await Promise.all([
-                getCategories(),
-                getSubjects(),
-                getStudios(),
-                getLocations()
-            ]);
+                const token = user ? await user.getIdToken() : '';
+                const [catResult, subResult, studiosData, locationsData] = await Promise.all([
+                    getCategories(),
+                    token ? getSubjects(token) : Promise.resolve({ success: false, data: [] as Subject[] }),
+                    getStudios(),
+                    getLocations()
+                ]);
             if (catResult.success) setCategories(catResult.data);
             if (subResult.success) setSubjects(subResult.data);
             setAllStudios(studiosData);

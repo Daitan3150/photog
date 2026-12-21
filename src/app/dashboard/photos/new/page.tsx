@@ -35,12 +35,12 @@ export default function NewPhotoPage() {
             }
 
             try {
-                // Fetch subjects for autocomplete
-                const subResult = await getSubjects();
-                if (subResult.success) setSubjects(subResult.data);
-
                 // [AUTO-POPULATE] Fetch my profile to set subjectName and snsUrl
                 const idToken = await user.getIdToken();
+                // Fetch subjects for autocomplete
+                const subResult = await getSubjects(idToken);
+                if (subResult.success) setSubjects(subResult.data);
+
                 const { getMyProfile } = await import('@/lib/actions/users');
                 const profileResult = await getMyProfile(idToken);
 

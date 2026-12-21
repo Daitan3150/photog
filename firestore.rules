@@ -21,8 +21,9 @@ service cloud.firestore {
     
     // Photos collection
     match /photos/{photoId} {
-      // Read: Everyone (for public gallery)
-      allow read: if true;
+      // Read: Owner or Super Admin only (public gallery reads sanitized data via Server Actions / Admin SDK)
+      allow read: if request.auth != null
+                  && (isOwner(resource.data.uploaderId) || isSuperAdmin());
       
       // Create: Authenticated users only with strict validation
       allow create: if request.auth != null 

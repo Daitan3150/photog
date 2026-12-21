@@ -37,7 +37,7 @@ export type UserData = {
     deceasedDay?: string;
 };
 
-export async function getUsers(): Promise<{ success: boolean; users?: UserData[]; error?: string }> {
+async function fetchAllUsersInternal(): Promise<{ success: boolean; users?: UserData[]; error?: string }> {
     const cacheKey = 'users_list';
     const cached = await getCachedData<UserData[]>(cacheKey);
     if (cached) {
@@ -106,6 +106,17 @@ export async function getUsers(): Promise<{ success: boolean; users?: UserData[]
     }
 }
 
+export async function getUsers(idToken: string): Promise<{ success: boolean; users?: UserData[]; error?: string }> {
+    try {
+        const { verifyAdminSession } = await import('@/lib/server-auth');
+        await verifyAdminSession(idToken);
+        return await fetchAllUsersInternal();
+    } catch (error: any) {
+        console.error('Unauthorized getUsers attempt:', error);
+        return { success: false, error: error?.message || '管理者権限が必要です。' };
+    }
+}
+
 export async function getMyProfile(idToken: string): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
         const { getAdminAuth, getAdminFirestore } = await import('@/lib/firebaseAdmin');
@@ -166,7 +177,7 @@ export async function getAllSnsCandidates(): Promise<{ success: boolean; candida
 
     try {
         const cachedUsers = await getCachedData<UserData[]>('users_list');
-        const users = cachedUsers ?? (await getUsers()).users ?? [];
+        const users = cachedUsers ?? (await fetchAllUsersInternal()).users ?? [];
 
         const candidates = new Set<string>();
         users.forEach((user: any) => {
@@ -374,14 +385,13 @@ export async function getPublicModels(): Promise<{
         let subjectsData: any[] = cachedSubjects ?? [];
 
         if (usersData.length === 0) {
-            const usersResult = await getUsers();
+            const usersResult = await fetchAllUsersInternal();
             usersData = usersResult.users || [];
         }
 
         if (subjectsData.length === 0) {
-            const { getSubjects } = await import('@/lib/actions/subjects');
-            const subjectsResult = await getSubjects();
-            subjectsData = subjectsResult.success ? subjectsResult.data : [];
+            const { fetchAllSubjectsInternal } = await import('@/lib/server/ensure-master');
+            subjectsData = await fetchAllSubjectsInternal();
         }
 
         const userModels = usersData.map((data: any) => ({

@@ -179,8 +179,10 @@ export default function AdminEditPhotoPage({ params }: { params: Promise<{ id: s
             getCategories().then(res => {
                 if (res.success) setCategories(res.data);
             });
-            getSubjects().then(res => {
-                if (res.success) setSubjects(res.data);
+            user.getIdToken().then(token => {
+                getSubjects(token).then(res => {
+                    if (res.success) setSubjects(res.data);
+                });
             });
             (async () => {
                 try {
